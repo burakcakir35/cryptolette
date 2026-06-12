@@ -406,12 +406,12 @@ input:focus, select:focus {
   min-width: 80px;
 }
 
-.multiplier-badge.x14 {
+.multiplier-badge.x7 {
   color: var(--green);
   border-color: var(--green-dim);
   background: rgba(0,255,136,0.05);
 }
-.multiplier-badge.x14:hover, .multiplier-badge.x14.active {
+.multiplier-badge.x7:hover, .multiplier-badge.x7.active {
   background: rgba(0,255,136,0.15);
   box-shadow: 0 0 20px rgba(0,255,136,0.3);
 }
@@ -444,6 +444,16 @@ input:focus, select:focus {
 .multiplier-badge.x7777:hover, .multiplier-badge.x7777.active {
   background: rgba(255,215,0,0.15);
   box-shadow: 0 0 20px rgba(255,215,0,0.3);
+}
+
+.multiplier-badge.x77777 {
+  color: var(--orange);
+  border-color: rgba(255,136,0,0.5);
+  background: rgba(255,136,0,0.05);
+}
+.multiplier-badge.x77777:hover, .multiplier-badge.x77777.active {
+  background: rgba(255,136,0,0.15);
+  box-shadow: 0 0 20px rgba(255,136,0,0.3);
 }
 
 .recent-result-badge {
@@ -541,6 +551,92 @@ input:focus, select:focus {
 }
 .live-stats-item .label { color: var(--text-secondary); }
 .live-stats-item .value { color: var(--text-primary); font-family: var(--font-mono); }
+
+/* TXID Roulette Spinner */
+.txid-spinner-overlay {
+  position: relative;
+  width: 100%;
+  max-width: 700px;
+  margin: 0 auto 24px;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 2px solid var(--cyan-dim);
+  background: linear-gradient(180deg, rgba(13,19,33,0.98) 0%, rgba(10,14,23,0.98) 100%);
+  box-shadow: 0 0 40px rgba(0,240,255,0.1), inset 0 0 40px rgba(0,0,0,0.5);
+}
+
+.txid-spinner-track {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  transition: transform 0.1s linear;
+}
+
+.txid-spinner-item {
+  padding: 10px 16px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-dim);
+  border-radius: 8px;
+  background: rgba(0,0,0,0.3);
+  border: 1px solid transparent;
+  transition: all 0.15s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.txid-spinner-item.highlight {
+  color: var(--yellow);
+  border-color: var(--yellow);
+  background: rgba(255,215,0,0.08);
+  box-shadow: 0 0 20px rgba(255,215,0,0.3);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.txid-spinner-pointer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 48px;
+  border: 2px solid var(--cyan);
+  border-radius: 10px;
+  background: rgba(0,240,255,0.05);
+  box-shadow: 0 0 20px rgba(0,240,255,0.4);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.txid-spinner-pointer::before,
+.txid-spinner-pointer::after {
+  content: '\25B6';
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--cyan);
+  font-size: 16px;
+  text-shadow: 0 0 10px var(--cyan);
+}
+.txid-spinner-pointer::before { left: -20px; }
+.txid-spinner-pointer::after { right: -20px; transform: translateY(-50%) scaleX(-1); }
+
+@keyframes txid-spin-slow {
+  from { transform: translateY(0); }
+  to { transform: translateY(-100%); }
+}
+
+@keyframes txid-winner-flash {
+  0%, 100% { opacity: 1; box-shadow: 0 0 30px var(--yellow); }
+  50% { opacity: 0.7; box-shadow: 0 0 60px var(--yellow), 0 0 100px rgba(255,215,0,0.5); }
+}
+
+.txid-winner-reveal {
+  animation: txid-winner-flash 0.5s ease-in-out 3;
+}
 
 @media (max-width: 768px) {
   .hex-slot { width: 40px; height: 48px; font-size: 20px; }

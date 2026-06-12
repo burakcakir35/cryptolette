@@ -1,5 +1,18 @@
 import { ChainId, CHAINS } from './chains';
-import { BetType, evaluateBet, payoutMultiplier, betProbability } from './bets';
+import { BetType, evaluateBet, payoutMultiplier, betProbability, getRouletteMultipliers } from './bets';
+
+function fixedMultiplier(type: BetType, selection: string): number | null {
+  const mults = getRouletteMultipliers(0);
+  if (type === 'EXACT_LAST_CHAR') return mults.match1;
+  if (type === 'EXACT_MULTI_CHAR') {
+    const chars = selection.split(',').length;
+    if (chars === 2) return mults.match2;
+    if (chars === 3) return mults.match3;
+    if (chars === 4) return mults.match4;
+    if (chars === 5) return mults.match5;
+  }
+  return null;
+}
 
 export interface PlacedBet {
   id: string;
@@ -37,8 +50,10 @@ export function settleRound(
 
   for (const bet of bets) {
     const won = evaluateBet(bet.type, bet.selection, chain, winningTxid);
-    const prob = betProbability(bet.type, chain, bet.selection);
-    const mult = payoutMultiplier(prob, houseEdge);
+    const fixed = fixedMultiplier(bet.type, bet.selection);
+    const mult = fixed !== null
+      ? fixed
+      : payoutMultiplier(betProbability(bet.type, chain, bet.selection), houseEdge);
     const payout = won ? bet.amount * mult : 0;
 
     totalStaked += bet.amount;
@@ -68,8 +83,10 @@ export function maxExposure(
   const chainSpec = CHAINS[chain];
   let maxPay = 0;
   for (const bet of bets) {
-    const prob = betProbability(bet.type, chainSpec, bet.selection);
-    const mult = payoutMultiplier(prob, houseEdge);
+    const fixed = fixedMultiplier(bet.type, bet.selection);
+    const mult = fixed !== null
+      ? fixed
+      : payoutMultiplier(betProbability(bet.type, chainSpec, bet.selection), houseEdge);
     maxPay += bet.amount * mult;
   }
   return maxPay;
