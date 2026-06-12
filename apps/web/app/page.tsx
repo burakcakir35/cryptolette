@@ -1,14 +1,25 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useGame } from '../lib/useGame';
 import { HEX_CHARS, CURRENCY_SYMBOL, Currency } from '../lib/types';
 
 const MULTIPLIERS = [
-  { chars: 1, label: '14x', value: 14, cls: 'x14', desc: 'WIN 14.00x' },
+  { chars: 1, label: '7x', value: 7, cls: 'x7', desc: 'WIN 7.00x' },
   { chars: 2, label: '77x', value: 77, cls: 'x77', desc: 'WIN 77.00x' },
   { chars: 3, label: '777x', value: 777, cls: 'x777', desc: 'WIN 777.00x' },
   { chars: 4, label: '7777x', value: 7777, cls: 'x7777', desc: 'WIN 7,777.00x' },
+  { chars: 5, label: '77777x', value: 77777, cls: 'x77777', desc: 'WIN 77,777.00x' },
 ];
+
+function generateFakeTxids(count: number): string[] {
+  const txids: string[] = [];
+  for (let i = 0; i < count; i++) {
+    let h = '0x';
+    for (let j = 0; j < 64; j++) h += '0123456789abcdef'[Math.floor(Math.random() * 16)];
+    txids.push(h);
+  }
+  return txids;
+}
 
 function isDigit(c: string): boolean {
   return c >= '0' && c <= '9';
@@ -22,7 +33,12 @@ export default function GamePage() {
   const [countdown, setCountdown] = useState(0);
   const [toast, setToast] = useState<{ msg: string; type: 'win' | 'lose' | 'info' } | null>(null);
   const [showWinner, setShowWinner] = useState(false);
-  const [recentResults, setRecentResults] = useState<Array<{ char: string; roundNum: number }>>([]);
+  const [recentResults, setRecentResults] = useState<Array<{ char: string; roundNum: number }>>([]); 
+  const [spinnerActive, setSpinnerActive] = useState(false);
+  const [spinnerTxids, setSpinnerTxids] = useState<string[]>([]);
+  const [spinnerHighlight, setSpinnerHighlight] = useState(-1);
+  const [spinnerDone, setSpinnerDone] = useState(false);
+  const spinTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     if (!state?.phaseEndAt) return;
@@ -36,15 +52,68 @@ export default function GamePage() {
   }, [state?.phaseEndAt]);
 
   useEffect(() => {
+    if (state?.phase === 'locking') {
+      const fakeTxids = generateFakeTxids(30);
+      setSpinnerTxids(fakeTxids);
+      setSpinnerActive(true);
+      setSpinnerDone(false);
+      setSpinnerHighlight(-1);
+      setShowWinner(false);
+
+      let idx = 0;
+      const interval = setInterval(() => {
+        setSpinnerHighlight(idx % fakeTxids.length);
+        idx++;
+      }, 80);
+      spinTimerRef.current = interval;
+
+      return () => clearInterval(interval);
+    }
+  }, [state?.phase]);
+
+  useEffect(() => {
     if (state?.phase === 'result' && state.winningTxid) {
-      setShowWinner(true);
-      const lastChar = state.winningTxid[state.winningTxid.length - 1];
+      if (spinTimerRef.current) clearInterval(spinTimerRef.current);
+
+      const winTxid = state.winningTxid;
+      setSpinnerTxids(prev => {
+        const arr = [...prev];
+        const insertIdx = Math.min(Math.floor(arr.length / 2) + 2, arr.length - 1);
+        arr[insertIdx] = winTxid;
+        return arr;
+      });
+
+      let slowIdx = 0;
+      const totalSteps = 20;
+      const slowInterval = setInterval(() => {
+        slowIdx++;
+        setSpinnerHighlight(prev => (prev + 1) % 30);
+        if (slowIdx >= totalSteps) {
+          clearInterval(slowInterval);
+          setSpinnerTxids(prev => {
+            const winIdx = prev.indexOf(winTxid);
+            return winIdx >= 0 ? prev : [...prev.slice(0, 15), winTxid, ...prev.slice(16)];
+          });
+          setSpinnerHighlight(prev => {
+            return prev;
+          });
+          setTimeout(() => {
+            setSpinnerDone(true);
+            setShowWinner(true);
+            setTimeout(() => setSpinnerActive(false), 2000);
+          }, 300);
+        }
+      }, 100 + slowIdx * 30);
+
+      const lastChar = winTxid[winTxid.length - 1];
       setRecentResults(prev => [
         { char: lastChar, roundNum: state.roundNumber },
         ...prev.slice(0, 9),
       ]);
-    } else {
+    } else if (state?.phase === 'betting') {
       setShowWinner(false);
+      setSpinnerActive(false);
+      setSpinnerDone(false);
     }
   }, [state?.phase, state?.winningTxid, state?.roundNumber]);
 
@@ -69,19 +138,20 @@ export default function GamePage() {
 
   const handleHexClick = useCallback((char: string) => {
     if (state?.phase !== 'betting') return;
-    const maxChars = activeMultiplier + 1;
+    const maxChars = MULTIPLIERS[activeMultiplier]?.chars || 1;
     setSelectedChars(prev => {
-      const idx = prev.indexOf(char);
-      if (idx >= 0) {
-        return prev.filter((_, i) => i !== idx);
-      }
       if (prev.length >= maxChars) return prev;
       return [...prev, char];
     });
   }, [state?.phase, activeMultiplier]);
 
   const handlePlaceBet = useCallback(async () => {
-    if (selectedChars.length === 0) return;
+    const requiredChars = MULTIPLIERS[activeMultiplier]?.chars || 1;
+    if (selectedChars.length !== requiredChars) {
+      setToast({ msg: `Select ${requiredChars} character(s) for ${MULTIPLIERS[activeMultiplier]?.label}`, type: 'info' });
+      setTimeout(() => setToast(null), 3000);
+      return;
+    }
     const selection = selectedChars.join(',');
     const type = selectedChars.length === 1 ? 'EXACT_LAST_CHAR' : 'EXACT_MULTI_CHAR';
     const result = await placeBet(type, selection, betAmount);
@@ -89,7 +159,7 @@ export default function GamePage() {
       setToast({ msg: result.error || 'Bet failed', type: 'info' });
       setTimeout(() => setToast(null), 3000);
     }
-  }, [selectedChars, betAmount, placeBet]);
+  }, [selectedChars, betAmount, placeBet, activeMultiplier]);
 
   const handleReset = useCallback(() => {
     setSelectedChars([]);
@@ -100,9 +170,9 @@ export default function GamePage() {
   const isBetting = state?.phase === 'betting';
   const currency = (player?.currency || 'TRY') as Currency;
   const sym = CURRENCY_SYMBOL[currency] || '₺';
-  const maxCharsForMultiplier = activeMultiplier + 1;
+  const maxCharsForMultiplier = MULTIPLIERS[activeMultiplier]?.chars || 1;
 
-  const potentialWin = betAmount * (MULTIPLIERS[activeMultiplier]?.value || 14);
+  const potentialWin = betAmount * (MULTIPLIERS[activeMultiplier]?.value || 7);
 
   const winningLastChar = state?.winningTxid
     ? state.winningTxid[state.winningTxid.length - 1]
@@ -300,12 +370,35 @@ export default function GamePage() {
           </div>
 
           {/* Phase Message */}
-          {state?.phase === 'locking' && (
+          {state?.phase === 'locking' && !spinnerActive && (
             <div style={{ textAlign: 'center', marginBottom: 16, padding: '10px 20px',
               background: 'rgba(255,215,0,0.08)', border: '1px solid var(--yellow-dim)',
               borderRadius: 8, fontFamily: 'var(--font-display)', fontSize: 13, color: 'var(--yellow)',
               letterSpacing: 2, opacity: 0.8 }}>
               GAME STARTED - WAIT FOR NEXT ROUND
+            </div>
+          )}
+
+          {/* TXID Roulette Spinner */}
+          {spinnerActive && (
+            <div className="txid-spinner-overlay" style={{ height: 300, marginBottom: 24 }}>
+              <div style={{ textAlign: 'center', padding: '10px 0', fontFamily: 'var(--font-display)',
+                fontSize: 14, fontWeight: 700, color: spinnerDone ? 'var(--yellow)' : 'var(--cyan)',
+                letterSpacing: 3, background: 'rgba(0,0,0,0.3)', borderBottom: '1px solid var(--border-primary)' }}>
+                {spinnerDone ? '\u2605 WINNING TXID FOUND \u2605' : '\u26A1 SELECTING TXID...'}
+              </div>
+              <div className="txid-spinner-pointer" />
+              <div className="txid-spinner-track" style={{
+                transform: `translateY(${-(spinnerHighlight * 44) + 120}px)`,
+                transition: spinnerDone ? 'transform 0.5s cubic-bezier(0.25,1,0.5,1)' : 'transform 0.08s linear',
+              }}>
+                {spinnerTxids.map((txid, i) => (
+                  <div key={i}
+                    className={`txid-spinner-item ${i === spinnerHighlight ? 'highlight' : ''} ${spinnerDone && txid === state?.winningTxid ? 'txid-winner-reveal' : ''}`}>
+                    {txid}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -316,7 +409,8 @@ export default function GamePage() {
                 fontWeight: 900 }}>&#9830;</span>
             </div>
             {slotPositions.map(({ char, x, y }) => {
-              const isSelected = selectedChars.includes(char);
+              const selCount = selectedChars.filter(c => c === char).length;
+              const isSelected = selCount > 0;
               const isWinning = showWinner && winningLastChar === char;
               const isD = isDigit(char);
               return (
@@ -351,7 +445,7 @@ export default function GamePage() {
                 {state.winningTxid}
               </div>
               <div style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
-                {state.winningTxid.slice(-4).split('').map((c, i) => (
+                {state.winningTxid.slice(-5).split('').map((c, i) => (
                   <div key={i} className={`hex-slot ${isDigit(c) ? 'digit' : 'letter'} winning`}
                     style={{ width: 48, height: 56, fontSize: 24, animation: 'winner-glow 1.5s ease-in-out infinite',
                       animationDelay: `${i * 0.15}s` }}>
@@ -382,24 +476,36 @@ export default function GamePage() {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 6, marginBottom: 12 }}>
-                {HEX_CHARS.slice(0, 10).map(c => (
-                  <div key={c}
-                    className={`hex-slot digit ${selectedChars.includes(c) ? 'selected' : ''} ${!isBetting ? 'disabled' : ''}`}
-                    style={{ width: '100%', height: 44, fontSize: 16 }}
-                    onClick={() => handleHexClick(c)}>
-                    {c.toUpperCase()}
-                  </div>
-                ))}
+                {HEX_CHARS.slice(0, 10).map(c => {
+                  const cnt = selectedChars.filter(s => s === c).length;
+                  return (
+                    <div key={c}
+                      className={`hex-slot digit ${cnt > 0 ? 'selected' : ''} ${!isBetting ? 'disabled' : ''}`}
+                      style={{ width: '100%', height: 44, fontSize: 16, position: 'relative' }}
+                      onClick={() => handleHexClick(c)}>
+                      {c.toUpperCase()}
+                      {cnt > 1 && <span style={{ position: 'absolute', top: -4, right: -4, background: 'var(--cyan)',
+                        color: 'var(--bg-primary)', borderRadius: '50%', width: 18, height: 18, fontSize: 10,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>{cnt}</span>}
+                    </div>
+                  );
+                })}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 6, marginBottom: 16 }}>
-                {HEX_CHARS.slice(10).map(c => (
-                  <div key={c}
-                    className={`hex-slot letter ${selectedChars.includes(c) ? 'selected' : ''} ${!isBetting ? 'disabled' : ''}`}
-                    style={{ width: '100%', height: 44, fontSize: 16 }}
-                    onClick={() => handleHexClick(c)}>
-                    {c.toUpperCase()}
-                  </div>
-                ))}
+                {HEX_CHARS.slice(10).map(c => {
+                  const cnt = selectedChars.filter(s => s === c).length;
+                  return (
+                    <div key={c}
+                      className={`hex-slot letter ${cnt > 0 ? 'selected' : ''} ${!isBetting ? 'disabled' : ''}`}
+                      style={{ width: '100%', height: 44, fontSize: 16, position: 'relative' }}
+                      onClick={() => handleHexClick(c)}>
+                      {c.toUpperCase()}
+                      {cnt > 1 && <span style={{ position: 'absolute', top: -4, right: -4, background: 'var(--red)',
+                        color: 'white', borderRadius: '50%', width: 18, height: 18, fontSize: 10,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>{cnt}</span>}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Coupon */}
@@ -409,7 +515,13 @@ export default function GamePage() {
                 </div>
                 <div className="coupon-slot">
                   {Array.from({ length: maxCharsForMultiplier }).map((_, i) => (
-                    <div key={i} className={`coupon-char ${selectedChars[i] ? 'filled' : 'empty'}`}>
+                    <div key={i} className={`coupon-char ${selectedChars[i] ? 'filled' : 'empty'}`}
+                      style={{ cursor: selectedChars[i] ? 'pointer' : 'default' }}
+                      onClick={() => {
+                        if (selectedChars[i] && isBetting) {
+                          setSelectedChars(prev => prev.filter((_, idx) => idx !== i));
+                        }
+                      }}>
                       {selectedChars[i]?.toUpperCase() || '?'}
                     </div>
                   ))}
@@ -425,7 +537,7 @@ export default function GamePage() {
 
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="btn btn-green" onClick={handlePlaceBet}
-                  disabled={!isBetting || selectedChars.length === 0}
+                  disabled={!isBetting || selectedChars.length !== maxCharsForMultiplier}
                   style={{ flex: 1, fontSize: 14 }}>
                   PLACE BET
                 </button>
@@ -445,17 +557,17 @@ export default function GamePage() {
                   color: 'var(--cyan)', letterSpacing: 2, marginBottom: 12, textAlign: 'center' }}>
                   SELECT MULTIPLIER
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
                   {MULTIPLIERS.map((m, i) => (
                     <div key={i}
                       className={`multiplier-badge ${m.cls} ${activeMultiplier === i ? 'active' : ''}`}
                       onClick={() => {
                         setActiveMultiplier(i);
-                        setSelectedChars(prev => prev.slice(0, i + 1));
+                        setSelectedChars(prev => prev.slice(0, m.chars));
                       }}
-                      style={{ flexDirection: 'column', padding: '10px 6px', textAlign: 'center', minWidth: 'auto' }}>
-                      <div style={{ fontSize: 20, fontWeight: 900 }}>{m.label}</div>
-                      <div style={{ fontSize: 8, marginTop: 2, opacity: 0.7 }}>{m.desc}</div>
+                      style={{ flexDirection: 'column', padding: '8px 4px', textAlign: 'center', minWidth: 'auto' }}>
+                      <div style={{ fontSize: 16, fontWeight: 900 }}>{m.label}</div>
+                      <div style={{ fontSize: 7, marginTop: 2, opacity: 0.7 }}>{m.desc}</div>
                     </div>
                   ))}
                 </div>
@@ -516,7 +628,7 @@ export default function GamePage() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
                     <span>Win Chance</span>
                     <span style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                      {(100 / Math.pow(16, maxCharsForMultiplier) * 100).toFixed(3)}%
+                      {(100 / Math.pow(16, maxCharsForMultiplier)).toFixed(4)}%
                     </span>
                   </div>
                 </div>

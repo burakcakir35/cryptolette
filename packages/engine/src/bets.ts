@@ -101,16 +101,18 @@ export function evaluateBet(
   }
 }
 
-export function getRouletteMultipliers(houseEdge: number): {
+export function getRouletteMultipliers(_houseEdge: number): {
   match1: number;
   match2: number;
   match3: number;
   match4: number;
+  match5: number;
 } {
   return {
-    match1: Math.floor(payoutMultiplier(1 / 16, houseEdge)),
-    match2: Math.floor(payoutMultiplier(1 / (16 * 16), houseEdge)),
-    match3: Math.floor(payoutMultiplier(1 / (16 * 16 * 16), houseEdge)),
-    match4: Math.floor(payoutMultiplier(1 / (16 * 16 * 16 * 16), houseEdge)),
+    match1: 7,
+    match2: 77,
+    match3: 777,
+    match4: 7777,
+    match5: 77777,
   };
 }
